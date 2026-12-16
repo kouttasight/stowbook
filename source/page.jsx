@@ -1,6 +1,7 @@
 'use client'
 import {useState as state,useEffect,useRef} from 'react'
-import {BookOpen,Columns2,Download,Plus,Search,SlidersHorizontal,Star,Ellipsis,FileText,X,Upload,Trash2,RefreshCw,MapPinOff,CircleCheck,CircleX,ChevronDown} from 'lucide-react'
+import {loadAI,writeReview,hasNotes} from "./ai"
+import {Sparkles,BookOpen,Columns2,Download,Plus,Search,SlidersHorizontal,Star,Ellipsis,FileText,X,Upload,Trash2,RefreshCw,MapPinOff,CircleCheck,CircleX,ChevronDown} from 'lucide-react'
 import {blank,states,money,date,draft,samples,shared,src,local,save} from './lib'
 import {read,bundle,jpeg} from './files'
 function Shop({v}){
@@ -24,6 +25,12 @@ function Redact({f,done}){
  <canvas ref={ref} onPointerDown={e=>{e.target.setPointerCapture(e.pointerId);start.current=box(e)}} onPointerMove={e=>start.current&&draw([box(e)])} onPointerUp={e=>{if(start.current){let b=box(e);draw([b]);set([...boxes,b]);start.current=null}}}/>
  <div className="row"><button className="outline" onClick={()=>{set([]);let c=ref.current;c.getContext('2d').drawImage(im.current,0,0)}}>Reset</button><button className="primary" disabled={!boxes.length} onClick={()=>done({...f,key:crypto.randomUUID(),data:jpeg(ref.current)})}>Apply covers</button></div></section></Modal>}
 export default function Page(){
+ const [auto,A]=state(false),[ready,B]=state(false),[undo,H]=state(null),[tip,J]=state('')
+ const client=useRef(null)
+ function enableAI(on){
+  A(on);error('');localStorage.stowbookAI=on?'yes':'no'
+  if(on)loadAI().then(c=>{client.current=c;B(true)}).catch(e=>{A(false);localStorage.stowbookAI='no';error(e.message)})
+ }
  const [device,D]=state(false),[all,update]=state([]),[demo,show]=state(false),[examples,change]=state(samples),[busy,wait]=state('Loading visits…'),[err,error]=state(''),[tab,T]=state(0),[q,Q]=state(''),[service,S]=state(''),[order,O]=state('Newest first'),[ids,select]=state([]),[modal,M]=state(''),[v,V]=state(null),[kind,K]=state('Photo'),[idx,I]=state(-1),[limit,L]=state('7'),[result,R]=state(null),[menu,U]=state(''),[filter,F]=state(false)
  async function run(label,fn){wait(label);error('');try{await fn()}catch(e){error(e.message||'Something went wrong. Please try again.')}finally{wait('')}}
  useEffect(()=>{run('Loading visits…',async()=>{D(true);let rows=await local();update(rows);show(!rows.length&&localStorage.noDemo!=='1')})},[])
@@ -31,18 +38,27 @@ export default function Page(){
  const chosen=list.filter(x=>ids.includes(x.id))
  function reset(){T(0);Q('');S('');select([]);F(false);U('')}
  function close(){if(busy)return;M('');V(null);error('');if(result)URL.revokeObjectURL(result.url);R(null)}
- function edit(x){U('');V({...x});M('edit');error('')}
+ function edit(x){U('');V({...x});M('edit');error('');H(null);J('');if(localStorage.stowbookAI==='yes')enableAI(true)}
  function set(p){V(prev=>({...prev,...p}))}
  const sample=v?.id.startsWith('sample')
- function persist(remove=false){run(remove?'Removing…':'Saving…',async()=>{
- let next={...v,review:v.review.trim()||draft(v,sample?examples:all)}
+ async function compose(){
+  const x={...v,variant:v.variant+1}
+  const review=await writeReview(x,client.current)
+  const overlap=(sample?examples:all).filter(a=>a.id!==v.id).some(a=>shared(a.review,review).length)
+  H(v.review);set({variant:x.variant,review})
+  J(overlap?'Some wording matches another visit. Check Compare before exporting.':'AI draft ready. Check the facts and personal details before exporting.')
+  return {...x,review}
+ }
+ const needsAI=!!(v&&auto&&hasNotes(v)&&!v.review.trim())
+ function persist(remove=false){run(remove?'Removing…':needsAI?'Writing with AI and saving…':'Saving…',async()=>{
+ let next=!remove&&needsAI?await compose():{...v,review:v.review.trim()||draft(v,sample?examples:all)}
  if(!sample){next=await save(remove?{id:v.id,remove:true}:next,device);show(false);localStorage.noDemo='1'}
  const rest=(sample?examples:all).filter(x=>x.id!==v.id)
  ;(sample?change:update)(remove?rest:[next,...rest]);reset();close()
  })}
  function open(type,x){U('');error('');if(x)select([x.id]);else if(!ids.length)select(rows.map(r=>r.id));M(type)}
  function prepare(zip){run('Preparing '+(zip?'ZIP…':'PDF…'),async()=>R(await bundle(chosen,+limit,zip)))}
- function generate(){let x={...v,variant:v.variant+1};set({variant:x.variant,review:draft(x,sample?examples:all)})}
+ function generate(){H(v.review);J('Offline draft created from your notes.');error('');let x={...v,variant:v.variant+1};set({variant:x.variant,review:draft(x,sample?examples:all)})}
  const tools=<>{busy&&<p role="status">{busy}</p>}{err&&<p className="bad" role="alert">{err}</p>}</>
  function picker(){return <div className="picker">{list.map(x=><label key={x.id}><input type="checkbox" checked={ids.includes(x.id)} onChange={()=>toggle(x.id)}/>{x.address} · {date(x)}</label>)}</div>}
  function toggle(id){select(ids.includes(id)?ids.filter(i=>i!==id):[...ids,id])}
@@ -82,8 +98,22 @@ export default function Page(){
  <label className="outline upload"><Upload/>Add files<input type="file" multiple accept="image/*,application/pdf" onChange={e=>{let files=[...e.target.files];e.target.value='';run('Reading files…',async()=>{let next=[];for(let file of files)next.push(...await read(file,kind));set({files:v.files.concat(next)})})}}/></label></div>
  {v.files.map((f,i)=><div className="file row" key={f.key}><button type="button" onClick={()=>I(i)}><img src={src(f)} alt={f.kind}/></button><div>{f.kind}<button type="button" onClick={()=>I(i)}>View & cover</button></div><label className="row"><input type="checkbox" checked={!f.hidden} onChange={()=>set({files:v.files.map(a=>a===f?{...a,hidden:!a.hidden}:a)})}/>In PDF</label><button type="button" aria-label="Remove file" onClick={()=>set({files:v.files.filter(a=>a!==f)})}><Trash2/></button></div>)}
  </section>
- <section><h3>Review</h3><p>Generating replaces the draft using your current notes. Check the wording and remove personal details before exporting.</p><button type="button" className="outline" disabled={!v.address.trim()} onClick={generate}><RefreshCw/>{v.review?'Rewrite review':'Generate review'}</button><textarea className="review" placeholder="Write your review or leave blank to draft on save." value={v.review} onChange={e=>set({review:e.target.value})}/></section></fieldset>
- <footer>{tools}<button type="button" onClick={close}>Cancel</button><button className="primary" disabled={!!busy}>Save visit</button></footer></form></Modal>}
+ <section className="writer">
+ <div className="writerhead"><h3>Review</h3><label className="row"><input type="checkbox" checked={auto} onChange={e=>enableAI(e.target.checked)}/>AI writer</label></div>
+ <div className="aibox">
+ <strong><Sparkles size={19}/>{auto?'Automatic drafting is on':'Turn short notes into a review'}</strong>
+ <p>With AI on, saving a blank review sends your drop-off and collection notes, outcome, rating and price to Puter AI. Remove private details from notes first. Attachments and receipt fields stay local.</p>
+ <p>Puter sign-in is required. Usage may cost money. This setting is remembered in this browser.</p>
+ {auto&&<button className="primary" type="button" disabled={!ready||!hasNotes(v)} onClick={()=>run('Writing your review…',compose)}><Sparkles/>{!ready?'Connecting…':v.review?'Rewrite with AI':'Write with AI'}</button>}
+ {auto&&!hasNotes(v)&&<p>Add notes above to start. Without notes, saving uses an offline draft.</p>}
+ </div>
+ <div className="row"><button type="button" className="outline" disabled={!v.address.trim()} onClick={generate}><RefreshCw/>Offline draft</button>
+ {undo!==null&&<button type="button" onClick={()=>{set({review:undo});H(null);J('');error('')}}>Undo draft</button>}</div>
+ {tip&&<p role="status">{tip}</p>}
+ <textarea aria-label="Review text" className="review" placeholder={auto?'Leave blank to draft with AI on save.':'Write a review or leave blank for an offline draft.'} value={v.review} onChange={e=>{set({review:e.target.value});J('')}}/>
+ <p>Saving keeps any text already in the box. After changing your notes, rewrite the review to include the changes.</p>
+ </section></fieldset>
+ <footer>{tools}<button type="button" onClick={close}>Cancel</button><button className="primary" disabled={!!busy||(needsAI&&!ready)}>{needsAI?"Draft & save":"Save visit"}</button></footer></form></Modal>}
  {idx>=0&&<Redact f={v.files[idx]} done={f=>{if(f)set({files:v.files.map((x,i)=>idx===i?f:x)});I(-1)}}/>}
  {modal==='Remove visit'&&<Modal title={modal} close={close}><section>Remove {v.address} and its evidence permanently?</section><footer>{tools}<button onClick={close}>Cancel</button><button className="primary" disabled={!!busy} onClick={()=>persist(true)}>Remove</button></footer></Modal>}
  {modal==='Compare visits'&&<Modal title={modal} close={close}><section>{picker()}{chosen.length<2?<p>Select at least two visits to check for repeated phrases.</p>:<div className="compare">{chosen.map(x=>{let matches=[...new Set(chosen.filter(a=>a!==x).flatMap(a=>shared(a.review,x.review)))];return <article key={x.id}><h3>{x.address}</h3><Status v={x}/><p>{x.service} · {money(x)} · {x.rating||'–'}/5</p>{x.review}<p className={matches.length?'bad':''}>{matches.length?'Repeated wording — '+matches.join(' / '):'No shared phrases of four words or more.'}</p><button className="outline" onClick={()=>edit(x)}>Edit review</button></article>})}</div>}</section></Modal>}

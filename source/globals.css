@@ -135,3 +135,12 @@ input,select,textarea,.search input{font-size:16px}
 .demo{font-size:13px;gap:6px}
 }
 @media(max-width:390px){.hero{background-size:66% auto,cover}.entry .stars{grid-row:3;justify-self:start}}
+.writerhead{display:flex;align-items:center;justify-content:space-between}
+.writerhead label{font-weight:700;cursor:pointer}
+.writerhead input{width:21px;height:21px}
+.aibox{background:#fcebd6;border-radius:14px;padding:18px;margin:14px 0 18px}
+.aibox strong{font-size:18px;letter-spacing:-.4px}
+.aibox p{margin:9px 0;color:#4c4137}
+.aibox .primary{margin-top:6px}
+.writer .review{margin-top:15px;min-height:190px}
+footer p{margin:0;font-size:14px;flex:1 1 200px}
